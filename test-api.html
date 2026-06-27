@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEIS API 테스트</title>
+    <style>
+        body { font-family: Arial; margin: 20px; }
+        .test-result { margin: 20px 0; padding: 10px; border: 1px solid #ddd; }
+        .success { background-color: #e8f5e9; color: #2e7d32; }
+        .error { background-color: #ffebee; color: #c62828; }
+    </style>
+</head>
+<body>
+    <h1>🍚 NEIS API 테스트</h1>
+    <button onclick="testSchoolSearch()">테스트 1: 학교 검색 (오금중학교)</button>
+    <button onclick="testMealSearch()">테스트 2: 급식 조회</button>
+    <div id="results"></div>
+
+    <script>
+        const API_KEY = '3aeace82f952472ab2151a44cf0e736b';
+        const BASE_URL = 'https://open.neis.go.kr/hub';
+
+        function addResult(title, success, content) {
+            const resultsDiv = document.getElementById('results');
+            const div = document.createElement('div');
+            div.className = `test-result ${success ? 'success' : 'error'}`;
+            div.innerHTML = `<strong>${title}</strong><pre>${content}</pre>`;
+            resultsDiv.appendChild(div);
+        }
+
+        async function testSchoolSearch() {
+            try {
+                const url = `${BASE_URL}/schoolInfo?ATPT_OFCDC_SC_CODE=B10&SCHUL_NM=%EC%98%A4%EA%B8%88%EC%A4%91%ED%95%99%EA%B5%90&TYPE=json&KEY=${API_KEY}`;
+                const response = await fetch(url);
+                const data = await response.json();
+                
+                let result = `API 응답 구조:\n`;
+                result += `- schoolInfo 타입: ${Array.isArray(data.schoolInfo) ? 'Array' : typeof data.schoolInfo}\n`;
+                result += `- schoolInfo 길이: ${data.schoolInfo?.length}\n`;
+                
+                if (data.schoolInfo?.length > 1) {
+                    const schools = Array.isArray(data.schoolInfo[1].row) 
+                        ? data.schoolInfo[1].row 
+                        : [data.schoolInfo[1].row];
+                    
+                    result += `\n검색된 학교 수: ${schools.length}\n`;
+                    schools.forEach((school, idx) => {
+                        result += `[${idx}] ${school.SCHUL_NM} (코드: ${school.SD_SCHUL_CODE})\n`;
+                    });
+                    
+                    const found = schools.find(s => s.SD_SCHUL_CODE === '7130197' && s.SCHUL_NM === '오금중학교');
+                    if (found) {
+                        result += `\n✅ 검증 성공: 오금중학교(7130197) 찾음`;
+                        addResult('테스트 1: 학교 검색 성공', true, result);
+                    } else {
+                        result += `\n❌ 검증 실패: 오금중학교(7130197)를 찾을 수 없음`;
+                        addResult('테스트 1: 학교 검색 실패', false, result);
+                    }
+                } else {
+                    addResult('테스트 1: 학교 검색 실패', false, '응답 구조가 예상과 다름:\n' + JSON.stringify(data, null, 2));
+                }
+            } catch (error) {
+                addResult('테스트 1: 에러', false, error.message);
+            }
+        }
+
+        async function testMealSearch() {
+            try {
+                // 다음 월요일로 테스트 (현재가 토요일이면 2일 뒤)
+                const today = new Date();
+                const nextMonday = new Date(today);
+                nextMonday.setDate(nextMonday.getDate() + 2);
+                
+                const year = nextMonday.getFullYear();
+                const month = String(nextMonday.getMonth() + 1).padStart(2, '0');
+                const day = String(nextMonday.getDate()).padStart(2, '0');
+                const testDate = `${year}${month}${day}`;
+                
+                const url = `${BASE_URL}/mealServiceDietInfo?ATPT_OFCDC_SC_CODE=B10&SD_SCHUL_CODE=7130197&MLSV_YMD=${testDate}&MMEAL_SC_CODE=2&TYPE=json&KEY=${API_KEY}`;
+                const response = await fetch(url);
+                const data = await response.json();
+                
+                let result = `조회 날짜: ${testDate} (월요일)\n\n`;
+                
+                // 응답 구조 확인
+                result += `응답 키: ${Object.keys(data).join(', ')}\n`;
+                
+                if (data.mealServiceDietInfo) {
+                    result += `mealServiceDietInfo 타입: ${typeof data.mealServiceDietInfo}\n`;
+                    result += `mealServiceDietInfo 길이: ${data.mealServiceDietInfo.length}\n`;
+                    
+                    if (Array.isArray(data.mealServiceDietInfo)) {
+                        for (let i = 0; i < data.mealServiceDietInfo.length; i++) {
+                            result += `[${i}] 타입: ${typeof data.mealServiceDietInfo[i]}, 키: ${Object.keys(data.mealServiceDietInfo[i] || {}).join(', ')}\n`;
+                        }
+                    }
+                    
+                    if (data.mealServiceDietInfo.length > 1 && data.mealServiceDietInfo[1]?.row) {
+                        const meals = Array.isArray(data.mealServiceDietInfo[1].row) 
+                            ? data.mealServiceDietInfo[1].row 
+                            : [data.mealServiceDietInfo[1].row];
+                        
+                        result = `조회 날짜: ${testDate}\n`;
+                        result += `\n급식 정보 수: ${meals.length}\n`;
+                        meals.forEach((meal, idx) => {
+                            result += `[${idx}] ${meal.MLSV_YMD} - 메뉴: ${meal.DDISH_NM?.substring(0, 50)}...\n`;
+                        });
+                        
+                        result += `\n✅ 급식 조회 성공`;
+                        addResult('테스트 2: 급식 조회 성공', true, result);
+                    } else {
+                        result += `\n⚠️ 급식 정보 없음 (mealServiceDietInfo[1].row 미존재)`;
+                        addResult('테스트 2: 급식 정보 없음', true, result);
+                    }
+                } else {
+                    result += `\n❌ mealServiceDietInfo 키 없음`;
+                    result += `\n전체 응답: ${JSON.stringify(data, null, 2)}`;
+                    addResult('테스트 2: 응답 구조 오류', false, result);
+                }
+            } catch (error) {
+                addResult('테스트 2: 에러', false, error.message);
+            }
+        }
+    </script>
+</body>
+</html>
